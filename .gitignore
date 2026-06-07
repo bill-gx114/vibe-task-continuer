@@ -1,0 +1,12 @@
+# 机器本地状态（任务持续器运行时产生，不入库）
+window.log
+window.state
+.continuer/window.log
+.continuer/window.state
+
+# 本地私有 settings
+.claude/settings.local.json
+
+# OS / 编辑器
+.DS_Store
+*.swp

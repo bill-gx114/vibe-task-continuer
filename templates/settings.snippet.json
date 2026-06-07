@@ -1,0 +1,16 @@
+{
+  "//": "把这个 Stop hook 合并进目标项目的 .claude/settings.json（install.sh 会自动 merge）。每次 agent 停下都会跑 checkpoint-commit.sh 做存档+提交。",
+  "hooks": {
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.continuer/checkpoint-commit.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

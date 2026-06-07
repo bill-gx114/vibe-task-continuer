@@ -1,6 +1,6 @@
 # Vibe Coding 任务持续器（Task Continuer）
 
-> **English TL;DR** — A reusable toolkit that makes Claude Code tasks *resumable* across the 5‑hour usage limit. A `Stop` hook transparently snapshots your work‑in‑progress (plus a structured `CHECKPOINT.md`) onto an `auto/continue` git branch on every stop. When the quota window resets, a scheduler wakes a **fresh** agent that reads only the repo, picks up where you left off, runs your verification, and stops when done — all while you're away. The handoff engine is git‑topology‑proven; the trigger is pluggable across three tiers (see [调度档位](#调度档位谁来按点拉起续跑)). MIT licensed.
+> **English TL;DR** — A reusable toolkit that makes Claude Code tasks *resumable* across the 5‑hour usage limit. A `Stop` hook transparently snapshots your work‑in‑progress (plus a structured `CHECKPOINT.md`) onto an `auto/continue` git branch on every stop. When the quota window resets, a scheduler wakes a **fresh** agent that reads only the repo, picks up where you left off, runs your verification, and stops when done — all while you're away. For unattended safety it ships **tiered permission profiles** (read‑only → safe → relaxed → aggressive) plus a non‑overridable **danger‑guard** PreToolUse hook that hard‑blocks catastrophic commands (`rm -rf /`, force‑push, deploys, `DROP DATABASE`, …). The handoff engine is git‑topology‑proven; the trigger is pluggable across three tiers (see [调度档位](#调度档位谁来按点拉起续跑)). MIT licensed.
 
 让 Claude Code 的长任务在**撞上 5 小时用量窗口、而你又不在电脑旁**时，能自动存档、并在配额恢复后由定时任务拉起新 agent 接力推进。
 
@@ -21,9 +21,11 @@
 | `templates/AGENTS.md` | Agent 工作约定 + 护栏（本地和云端都读） |
 | `templates/settings.snippet.json` | Stop hook 配置，merge 进项目 `.claude/settings.json` |
 | `continuer/checkpoint-commit.sh` | Stop hook：无副作用快照工作树到 `auto/continue` 并 push |
+| `continuer/configure.sh` | **权限档位配置向导**（按项目，交互选档） |
+| `continuer/danger-guard.py` | **安全红线 hook**（PreToolUse，任何档位都不可绕过的硬地板） |
 | `continuer/window.sh` | 估算 5h 窗口的预计恢复时刻 |
 | `routine/resume-prompt.md` | 云端续跑 routine 的 prompt 模板 |
-| `install.sh` | 把以上装进任意目标项目 |
+| `install.sh` | 把以上装进任意目标项目（并默认应用 🟡 安全档 + 装红线 hook） |
 
 ## 前提
 
@@ -66,9 +68,40 @@ bash install.sh /path/to/your/project
 bash .continuer/window.sh status
 ```
 
+## 权限档位（无人值守时的放行范围，按项目配）
+
+无人值守续跑的核心矛盾：权限太严→一直卡在确认上跑不动；太松→`--dangerously-skip-permissions` 谁都不敢用。本工具的解法是**分档放行 + 一条任何档位都越不过的红线地板**。
+
+用配置向导选档（`install.sh` 会默认应用 🟡）：
+```bash
+bash .continuer/configure.sh <项目路径>          # 交互选档
+bash .continuer/configure.sh <项目路径> --tier 2 # 直接指定 1-4
+```
+
+| 档位 | 自动放行 | 仍然禁止 |
+|---|---|---|
+| 🟢 只读 | 只读文件/只读命令、报告 | 任何写入、编辑 |
+| 🟡 安全续跑（默认） | 改仓库内文件、跑测试/构建/lint、`git add/commit/push` | 联网(curl/wget/WebFetch)、ssh/scp |
+| 🟠 放宽 | + 装依赖、起服务、联网、几乎所有 Bash | ssh/scp/sftp |
+| 🔴 激进 | 自动放行几乎一切 | —（仅红线地板） |
+
+> 档位 = 写入 `.claude/settings.json` 的 `permissions.allow/deny`；换档会自动清理上次的规则、不残留。配置记录在 `.continuer/config.json`。
+
+### 🚧 红线安全地板（不可绕过）
+
+无论选哪档，`danger-guard.py`（PreToolUse hook）都会**硬拦截**这些命令：
+
+- 灾难性删除：`rm -rf` 指向 `/`、`~`、`.`、`*`、`.git`、系统目录（但放行 `rm -rf build/` 这类正常清理）
+- 危险 git：force push、push 到 main/master、远程删分支、`git clean -f`
+- 部署/发布/对外：npm publish、vercel/netlify/firebase deploy、terraform apply、kubectl 变更、docker push、gh release…
+- 数据库破坏：DROP DATABASE/TABLE、TRUNCATE
+- 其他：`sudo`、`mkfs`、`dd of=/dev/`、`curl|bash`、写 authorized_keys、fork bomb
+
+> 这是「尽力而为」的护栏，不是沙箱；拦截常见灾难，不替代真正的隔离环境。规则可在 `danger-guard.py` 的 `PATTERNS` 里增删。
+
 ## 护栏（无人值守时）
 
-云端 agent 严格遵守 `AGENTS.md`：只在 `auto/continue` 分支改、禁破坏性/不可逆/对外操作、每步跑 `verify`、撞墙立即停、拿不准就置 `BLOCKED` 留人工。
+除了上面的权限档位 + 红线地板，续跑 agent 还遵守 `AGENTS.md` 的软约定：只在 `auto/continue` 分支改、每步跑 `verify`、撞墙立即停、拿不准就置 `BLOCKED` 留人工。
 
 ## 已知限制
 

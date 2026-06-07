@@ -45,7 +45,9 @@ fi
 mkdir -p "$TARGET/.continuer"
 cp "$SRC_DIR/continuer/checkpoint-commit.sh" "$TARGET/.continuer/"
 cp "$SRC_DIR/continuer/window.sh" "$TARGET/.continuer/"
-chmod +x "$TARGET/.continuer/checkpoint-commit.sh" "$TARGET/.continuer/window.sh"
+cp "$SRC_DIR/continuer/configure.sh" "$TARGET/.continuer/"
+cp "$SRC_DIR/continuer/danger-guard.py" "$TARGET/.continuer/"
+chmod +x "$TARGET/.continuer/checkpoint-commit.sh" "$TARGET/.continuer/window.sh" "$TARGET/.continuer/configure.sh"
 # 机器本地状态不入库（否则会污染快照、破坏无变化检测）
 printf 'window.log\nwindow.state\n' > "$TARGET/.continuer/.gitignore"
 echo "✅ 已装入 .continuer/ 脚本"
@@ -116,11 +118,17 @@ if git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   fi
 fi
 
+# --- 6. 应用默认权限档位（安全续跑）+ 装红线 hook ---
+if command -v python3 >/dev/null 2>&1; then
+  echo "→ 应用默认权限档位（🟡 安全续跑）并安装红线安全 hook…"
+  bash "$TARGET/.continuer/configure.sh" "$TARGET" --tier 2 | sed 's/^/   /'
+fi
+
 cat <<EOF
 
 🎉 安装完成。接下来：
-  1. 把目标项目推到 GitHub，并确认 claude.ai 已开启该仓库的 GitHub 集成。
+  1. 想换权限档位（只读/安全/放宽/激进）：bash "$TARGET/.continuer/configure.sh" "$TARGET"
   2. 在项目里干活，进度会自动存档到 auto/continue 分支。
-  3. 要走时让 Claude「给这个项目布防续跑」——它会用 RemoteTrigger 建定时 routine。
-  4. 看窗口恢复估算：bash "$TARGET/.continuer/window.sh" status
+  3. 想云端续跑：把项目推到 GitHub，让 Claude「给这个项目布防续跑」。
+  4. 看 5h 窗口恢复估算：bash "$TARGET/.continuer/window.sh" status
 EOF

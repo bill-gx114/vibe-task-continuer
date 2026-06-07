@@ -64,6 +64,19 @@ Claude Code / Codex 的用量是滚动的 5 小时窗口。长任务常在窗口
 | settings.json 已损坏 | install 合并时备份为 .bak 再写 |
 | 配额始终未恢复 | routine 每轮快速失败，下轮重试，无副作用 |
 
+## 权限模型：分档放行 + 红线地板
+
+无人值守的核心矛盾：权限太严会一直卡在确认上跑不动，太松又危险。解法是两层：
+
+1. **档位（可调）** — `configure.sh` 把四档之一写入 `.claude/settings.json` 的 `permissions.allow/deny`：
+   - 🟢 只读 / 🟡 安全续跑（默认）/ 🟠 放宽 / 🔴 激进。
+   - 越高档自动放行越多；落在 allow 外、deny 外的操作 = 默认询问，在无人值守下会安全地停住而非乱来。
+   - 换档幂等：先移除上次由本工具写入的规则再写新的（记录在 `.continuer/config.json`），不残留、不污染用户自有规则。
+
+2. **红线地板（不可调）** — `danger-guard.py` 作为 `PreToolUse` hook，独立于档位运行，命中红线就以退出码 2 阻断。即使选 🔴 激进也越不过它。覆盖：灾难性 `rm -rf`（含 `/`、`~`、`.`、`*`、`.git`、系统目录，但放行 `rm -rf build/`）、force push / push main / 删远程分支、部署发布、DROP/TRUNCATE、`sudo`、`dd of=/dev/`、`curl|bash`、写 authorized_keys、fork bomb 等。
+
+> 为何这样分层：档位是"自动放行哪些便利操作"的旋钮，由用户按项目风险自调；红线是"绝不允许的灾难"，与档位解耦、硬编码、可在 `PATTERNS` 增删。两者职责正交，便于既灵活又安全。这是尽力而为的护栏而非沙箱。
+
 ## 非目标 / 后续
 
 - Codex session 续跑（格式不同）。
